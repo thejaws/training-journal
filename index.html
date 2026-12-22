@@ -1,5 +1,5 @@
-<!doctype html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Treningsdagbok</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Training journal</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg">
 <meta name="theme-color" content="#16181c"><meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#16181c;--card:#21242a;--line:#30343c;--tx:#eceae6;--mut:#9a9da4;--ac:#e8a33d}
@@ -10,32 +10,44 @@ h1{font-size:22px;margin:18px 0 14px}h2{font-size:18px;margin:0}
 .mut{color:var(--mut);font-size:14px}
 button{font:inherit;border:0;border-radius:10px;padding:12px 14px;background:var(--line);color:var(--tx);min-height:44px}
 .pri{background:var(--ac);color:#1a1a1a;font-weight:600}
-.inputs{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:12px}
+.inputs{display:grid;grid-template-columns:minmax(0,1fr) 62px auto;gap:8px;margin-top:12px;align-items:end}
+.kg{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;gap:4px}.kg button{padding:0;font-size:20px}.kg input,.inputs input{padding:11px 4px;text-align:center}.pri{white-space:nowrap;padding:12px 10px}
 input{font:inherit;width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);min-height:44px}
 label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
 ul{list-style:none;padding:0;margin:10px 0 0}li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
 .x{background:none;color:var(--mut);padding:0 6px;min-height:auto}
 .add{display:flex;gap:8px}
 </style></head><body>
-<h1>Treningsdagbok</h1>
+<h1>Training journal</h1>
 <div id="list"></div>
-<div class="card add"><input id="newEx" placeholder="Ny øvelse"><button onclick="addEx()">Legg til</button></div>
+<div class="card add"><input id="newEx" placeholder="New exercise" aria-label="New exercise"><button onclick="addEx()">Add</button></div>
 <script>
-const K='tj-data';let d=JSON.parse(localStorage.getItem(K)||'null')||{ex:['Overhead press','Benkpress','Markløft'],log:[]};
+const K='tj-data',BASE=['Overhead press','Bench press','Deadlift','Squat','1/4 squat'];
+let d=JSON.parse(localStorage.getItem(K)||'null')||{v:2,ex:[...BASE],log:[]};
+// Upgrade from version 1: keep every set, rename to English and add the new exercises once.
+if(!d.v){const nn=n=>({Benkpress:'Bench press','Markløft':'Deadlift','Knebøy':'Squat','1/4 knebøy':'1/4 squat'})[n]||n;
+d.ex=[...new Set([...d.ex.map(nn),'Squat','1/4 squat'])];d.log.forEach(s=>s.ex=nn(s.ex));d.v=2;localStorage.setItem(K,JSON.stringify(d))}
+const $=id=>document.getElementById(id),drafts={};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=t=>{t=t.trim().replace(',','.');return /^\d*\.?\d*$/.test(t)?Number(t||0):NaN};
+const fmt=n=>String(n);
 const save=()=>{localStorage.setItem(K,JSON.stringify(d));render()};
-const today=()=>new Date().toISOString().slice(0,10);
-function addEx(){const v=newEx.value.trim();if(v&&!d.ex.includes(v)){d.ex.push(v);newEx.value='';save()}}
-function logSet(i){const n=d.ex[i],w=+document.getElementById('w'+i).value,r=+document.getElementById('r'+i).value;if(!r)return;d.log.push({ex:n,w,r,date:today(),t:Date.now()});save()}
+const today=()=>{const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')};
+const draft=(i,k,v)=>{(drafts[d.ex[i]]??={})[k]=v};
+function addEx(){const v=$('newEx').value.trim();if(v&&!d.ex.includes(v)){d.ex.push(v);$('newEx').value='';save()}}
+function step(i,by){const el=$('w'+i),w=num(el.value);el.value=fmt(Math.max(0,(isNaN(w)?0:w)+by));draft(i,'w',el.value)}
+function logSet(i){const we=$('w'+i),re=$('r'+i),w=num(we.value),r=num(re.value);
+if(isNaN(w)){we.focus();return}if(!Number.isInteger(r)||r<1){re.focus();return}
+draft(i,'w',fmt(w));draft(i,'r','');d.log.push({ex:d.ex[i],w,r,date:today(),t:Date.now()});save()}
 function del(t){d.log=d.log.filter(s=>s.t!==t);save()}
-function rmEx(i){if(confirm('Fjerne '+d.ex[i]+'?')){d.ex.splice(i,1);save()}}
-function render(){list.innerHTML=d.ex.map((n,i)=>{const s=d.log.filter(x=>x.ex===n);const last=s[s.length-1];
-const tod=s.filter(x=>x.date===today());const best=s.reduce((m,x)=>Math.max(m,x.w),0);
-const prev=s.filter(x=>x.date!==today()).slice(-1)[0];
-return `<div class="card"><div class="row"><h2>${n}</h2><button class="x" onclick="rmEx(${i})" aria-label="Fjern">✕</button></div>
-<div class="mut">${prev?`Sist: ${prev.w} kg × ${prev.r} (${prev.date})`:'Ingen tidligere økter'}${best?` · Rekord: ${best} kg`:''}</div>
-<div class="inputs"><div><label>Kg</label><input id="w${i}" type="number" inputmode="decimal" step="0.5" value="${last?last.w:''}"></div>
-<div><label>Reps</label><input id="r${i}" type="number" inputmode="numeric" value="${last?last.r:''}"></div>
-<div><label>&nbsp;</label><button class="pri" onclick="logSet(${i})">+ Sett</button></div></div>
-${tod.length?`<ul>${tod.map((x,j)=>`<li><span>Sett ${j+1}: ${x.w} kg × ${x.r}</span><button class="x" onclick="del(${x.t})">✕</button></li>`).join('')}</ul>`:''}</div>`}).join('')}
+function rmEx(i){if(confirm('Remove '+d.ex[i]+'?')){d.ex.splice(i,1);save()}}
+function render(){$('list').innerHTML=d.ex.map((n,i)=>{const s=d.log.filter(x=>x.ex===n),last=s[s.length-1],q=drafts[n]||{};
+const tod=s.filter(x=>x.date===today()),best=s.reduce((m,x)=>Math.max(m,x.w),0),prev=s.filter(x=>x.date!==today()).slice(-1)[0];
+return `<div class="card"><div class="row"><h2>${esc(n)}</h2><button class="x" onclick="rmEx(${i})" aria-label="Remove ${esc(n)}">✕</button></div>
+<div class="mut">${prev?`Last: ${fmt(prev.w)} kg × ${prev.r} (${prev.date})`:'No previous sessions'}${best?` · Best: ${fmt(best)} kg`:''}</div>
+<div class="inputs"><div><label for="w${i}">Kg</label><div class="kg"><button onclick="step(${i},-.5)" aria-label="Minus half a kilo">−</button><input id="w${i}" inputmode="decimal" autocomplete="off" oninput="draft(${i},'w',this.value)" value="${esc(q.w??(last?fmt(last.w):''))}"><button onclick="step(${i},.5)" aria-label="Plus half a kilo">+</button></div></div>
+<div><label for="r${i}">Reps</label><input id="r${i}" inputmode="numeric" autocomplete="off" placeholder="0" oninput="draft(${i},'r',this.value)" value="${esc(q.r??'')}"></div>
+<button class="pri" onclick="logSet(${i})">+ Set</button></div>
+${tod.length?`<ul>${tod.map((x,j)=>`<li><span>Set ${j+1}: ${fmt(x.w)} kg × ${x.r}</span><button class="x" onclick="del(${x.t})" aria-label="Delete set ${j+1}">✕</button></li>`).join('')}</ul>`:''}</div>`}).join('')}
 render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
