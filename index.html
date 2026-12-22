@@ -32,12 +32,17 @@ dialog::backdrop{background:rgba(0,0,0,.65)}
 select{font:inherit;width:100%;min-height:44px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
 input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;color-scheme:dark}
 .acts{display:flex;gap:8px;margin-top:18px}.acts .pri{margin-left:auto;padding:12px 18px}.danger,.err{color:#ff8f85}.err{font-size:14px;margin-top:12px}
+.tabs{grid-template-columns:1fr 1fr 1fr}.tabs button{padding:12px 4px}
+.sw{display:flex;align-items:center;gap:12px;width:100%;background:none;border-radius:0;padding:10px 0;text-align:left}.sw>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.sw small{display:block;color:var(--mut);font-size:13px}
+.track{flex:none;width:46px;height:28px;border-radius:14px;background:#4a4f59;position:relative;transition:background .15s}.track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
+[aria-checked=true] .track{background:var(--ac)}[aria-checked=true] .track::after{transform:translateX(18px)}
 </style></head><body>
 <h1>Training journal</h1>
 <main id="log"><div id="list"></div>
-<div class="card add"><input id="newEx" placeholder="New exercise" aria-label="New exercise"><button onclick="addEx()">Add</button></div>
 </main>
 <main id="history" hidden></main>
+<main id="exercises" hidden><div class="card"><div class="mut">Choose which exercises to show on Log. Hidden exercises keep all their sets.</div><ul id="exList"></ul></div>
+<form class="card add" onsubmit="event.preventDefault();addEx()"><input id="newEx" placeholder="New exercise" aria-label="New exercise" autocomplete="off"><button>Add</button></form></main>
 <dialog id="dlg" aria-labelledby="dlgTitle"><form id="dlgForm" novalidate onsubmit="event.preventDefault();saveDlg()">
 <h2 id="dlgTitle"></h2>
 <div id="setFields"><div class="f"><label for="eEx">Exercise</label><select id="eEx"></select></div>
@@ -46,13 +51,15 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-wi
 <p class="mut" id="dlgHint"></p><div class="err" id="dlgErr" role="alert" hidden></div>
 <div class="acts"><button type="button" class="danger" id="dlgDel" onclick="delDlg()">Delete</button><button type="button" onclick="$('dlg').close()">Cancel</button><button class="pri">Save</button></div>
 </form></dialog>
-<nav class="tabs"><button id="tabLog" onclick="show('log')" aria-current="page">Log</button><button id="tabHistory" onclick="show('history')">History</button></nav>
+<nav class="tabs"><button id="tabLog" onclick="show('log')" aria-current="page">Log</button><button id="tabHistory" onclick="show('history')">History</button><button id="tabExercises" onclick="show('exercises')">Exercises</button></nav>
 <script>
 const K='tj-data',BASE=['Overhead press','Bench press','Deadlift','Squat','1/4 squat'];
 let d=JSON.parse(localStorage.getItem(K)||'null')||{v:2,ex:[...BASE],log:[]};
 // Upgrade from version 1: keep every set, rename to English and add the new exercises once.
 if(!d.v){const nn=n=>({Benkpress:'Bench press','Markløft':'Deadlift','Knebøy':'Squat','1/4 knebøy':'1/4 squat'})[n]||n;
 d.ex=[...new Set([...d.ex.map(nn),'Squat','1/4 squat'])];d.log.forEach(s=>s.ex=nn(s.ex));d.v=2;localStorage.setItem(K,JSON.stringify(d))}
+// Exercises are hidden, never deleted. Bring back any removed by earlier versions, as hidden.
+if(!d.hidden){d.hidden=[...new Set([...BASE,...d.log.map(s=>s.ex)])].filter(n=>!d.ex.includes(n));d.ex.push(...d.hidden);localStorage.setItem(K,JSON.stringify(d))}
 // Every set gets a fixed id, so its time can be edited freely.
 const newId=()=>d.next=(d.next||0)+1;
 if(d.log.some(s=>!s.id)){d.log.forEach(s=>s.id??=newId());localStorage.setItem(K,JSON.stringify(d))}
@@ -63,7 +70,7 @@ const fmt=n=>String(n);
 const save=()=>{d.log.sort((a,b)=>a.t-b.t);localStorage.setItem(K,JSON.stringify(d));render()};
 const dateStr=t=>{const n=new Date(t);return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')};
 const draft=(i,k,v)=>{(drafts[d.ex[i]]??={})[k]=v};
-function addEx(){const v=$('newEx').value.trim();if(v&&!d.ex.includes(v)){d.ex.push(v);$('newEx').value='';save()}}
+function addEx(){const v=$('newEx').value.trim();if(!v)return;const old=d.ex.find(n=>n.toLowerCase()===v.toLowerCase());old?d.hidden=d.hidden.filter(n=>n!==old):d.ex.push(v);$('newEx').value='';save()}
 function step(i,by){const el=$('w'+i),w=num(el.value);el.value=fmt(Math.max(0,(isNaN(w)?0:w)+by));draft(i,'w',el.value)}
 function logSet(i){const we=$('w'+i),re=$('r'+i),w=num(we.value),r=num(re.value);
 if(isNaN(w)){we.focus();return}if(!Number.isInteger(r)||r<1){re.focus();return}
@@ -92,7 +99,9 @@ $('dlg').close();save()}
 function delDlg(){const ids=ed.kind==='session'?ed.ids:[ed.id];
 if(!confirm(ed.kind==='session'?`Delete this session and its ${ids.length} ${ids.length===1?'set':'sets'}?`:'Delete this set?'))return;
 d.log=d.log.filter(s=>!ids.includes(s.id));$('dlg').close();save()}
-function rmEx(i){if(confirm('Remove '+d.ex[i]+'?')){d.ex.splice(i,1);save()}}
+function toggleEx(i){const n=d.ex[i];d.hidden=d.hidden.includes(n)?d.hidden.filter(x=>x!==n):[...d.hidden,n];save()}
+function renderExercises(){$('exList').innerHTML=d.ex.map((n,i)=>{const c=d.log.filter(s=>s.ex===n).length;
+return `<li><button class="sw" id="sw${i}" role="switch" aria-checked="${!d.hidden.includes(n)}" onclick="toggleEx(${i});$('sw${i}').focus()"><span>${esc(n)}<small>${c} ${c===1?'set':'sets'} logged</small></span><span class="track"></span></button></li>`}).join('')}
 // Sets less than two hours apart belong to the same session. Sessions are worked out from the saved times.
 const GAP=2*60*60*1000;
 function sessions(){const out=[];[...d.log].sort((a,b)=>a.t-b.t).forEach(s=>{const c=out[out.length-1];c&&s.t-c[c.length-1].t<GAP?c.push(s):out.push([s])});return out}
@@ -105,7 +114,7 @@ function records(){const top={},pr=new Set();[...d.log].sort((a,b)=>a.t-b.t).for
 const day=t=>new Date(t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
 const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 const setLine=(x,j,pr)=>`<li><button class="set" onclick="editSet(${x.id})"><span>Set ${j+1}: ${fmt(x.w)} kg × ${x.r}${pr.has(x.id)?'<b class="pr">PR</b>':''}</span><span class="rm">${rmText(x)}</span></button></li>`;
-function show(v){for(const [id,tab] of [['log','tabLog'],['history','tabHistory']]){$(id).hidden=id!==v;id===v?$(tab).setAttribute('aria-current','page'):$(tab).removeAttribute('aria-current')}render();scrollTo(0,0)}
+function show(v){for(const [id,tab] of [['log','tabLog'],['history','tabHistory'],['exercises','tabExercises']]){$(id).hidden=id!==v;id===v?$(tab).setAttribute('aria-current','page'):$(tab).removeAttribute('aria-current')}render();scrollTo(0,0)}
 function renderHistory(){const pr=records(),all=sessions().reverse();
 $('history').innerHTML=all.length?all.map(g=>{const a=g[0].t,b=g[g.length-1].t,by=new Map();g.forEach(s=>by.set(s.ex,[...(by.get(s.ex)||[]),s]));
 return `<section class="card"><div class="row"><h2>${day(a)}</h2><div class="head">${isOpen(g)?'<span class="mut">In progress</span>':''}<button class="small" onclick="editSession(${g[0].id})" aria-label="Edit session ${day(a)}">Edit</button></div></div>
@@ -113,13 +122,13 @@ return `<section class="card"><div class="row"><h2>${day(a)}</h2><div class="hea
 ${[...by].map(([n,l])=>`<h3>${esc(n)}</h3><ul>${l.map((x,j)=>setLine(x,j,pr)).join('')}</ul>`).join('')}<button class="small" style="margin-top:10px" onclick="addTo(${g[0].id})">+ Add set</button></section>`}).join('')
 :'<div class="card mut">No sessions yet. Log a set and it will show up here.</div>'}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
-function render(){renderHistory();const pr=records(),g=sessions().pop(),cur=isOpen(g)?new Set(g.map(x=>x.id)):new Set();$('list').innerHTML=d.ex.map((n,i)=>{const s=d.log.filter(x=>x.ex===n),last=s[s.length-1],q=drafts[n]||{};
+function render(){renderHistory();renderExercises();const pr=records(),g=sessions().pop(),cur=isOpen(g)?new Set(g.map(x=>x.id)):new Set();$('list').innerHTML=d.ex.map((n,i)=>{if(d.hidden.includes(n))return '';const s=d.log.filter(x=>x.ex===n),last=s[s.length-1],q=drafts[n]||{};
 const tod=s.filter(x=>cur.has(x.id)),best=s.reduce((m,x)=>Math.max(m,x.w),0),prev=s.filter(x=>!cur.has(x.id)).slice(-1)[0],top=s.reduce((m,x)=>!m||e1(x)>e1(m)?x:m,null);
-return `<div class="card"><div class="row"><h2>${esc(n)}</h2><button class="x" onclick="rmEx(${i})" aria-label="Remove ${esc(n)}">✕</button></div>
+return `<div class="card"><div class="row"><h2>${esc(n)}</h2><button class="x" onclick="toggleEx(${i})" aria-label="Hide ${esc(n)}">✕</button></div>
 <div class="mut">${prev?`Last: ${fmt(prev.w)} kg × ${prev.r} (${day(prev.t)})`:'No previous sessions'}${best?`<br>Best: ${fmt(best)} kg · ${rmText(top)}`:''}</div>
 <div class="inputs"><div><label for="w${i}">Kg</label><div class="kg"><button onclick="step(${i},-.5)" aria-label="Minus half a kilo">−</button><input id="w${i}" inputmode="decimal" autocomplete="off" oninput="draft(${i},'w',this.value)" value="${esc(q.w??(last?fmt(last.w):''))}"><button onclick="step(${i},.5)" aria-label="Plus half a kilo">+</button></div></div>
 <div><label for="r${i}">Reps</label><input id="r${i}" inputmode="numeric" autocomplete="off" placeholder="0" oninput="draft(${i},'r',this.value)" value="${esc(q.r??'')}"></div>
 <button class="pri" onclick="logSet(${i})">+ Set</button></div>
-${tod.length?`<ul>${tod.map((x,j)=>setLine(x,j,pr)).join('')}</ul>`:''}</div>`}).join('')}
+${tod.length?`<ul>${tod.map((x,j)=>setLine(x,j,pr)).join('')}</ul>`:''}</div>`}).join('')||'<div class="card mut">No exercises shown. Turn them on under Exercises.</div>'}
 render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
