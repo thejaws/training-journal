@@ -1,0 +1,41 @@
+<!doctype html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Treningsdagbok</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg">
+<meta name="theme-color" content="#16181c"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#16181c;--card:#21242a;--line:#30343c;--tx:#eceae6;--mut:#9a9da4;--ac:#e8a33d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) 16px 40px}
+h1{font-size:22px;margin:18px 0 14px}h2{font-size:18px;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mut{color:var(--mut);font-size:14px}
+button{font:inherit;border:0;border-radius:10px;padding:12px 14px;background:var(--line);color:var(--tx);min-height:44px}
+.pri{background:var(--ac);color:#1a1a1a;font-weight:600}
+.inputs{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:12px}
+input{font:inherit;width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);min-height:44px}
+label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
+ul{list-style:none;padding:0;margin:10px 0 0}li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
+.x{background:none;color:var(--mut);padding:0 6px;min-height:auto}
+.add{display:flex;gap:8px}
+</style></head><body>
+<h1>Treningsdagbok</h1>
+<div id="list"></div>
+<div class="card add"><input id="newEx" placeholder="Ny øvelse"><button onclick="addEx()">Legg til</button></div>
+<script>
+const K='tj-data';let d=JSON.parse(localStorage.getItem(K)||'null')||{ex:['Overhead press','Benkpress','Markløft'],log:[]};
+const save=()=>{localStorage.setItem(K,JSON.stringify(d));render()};
+const today=()=>new Date().toISOString().slice(0,10);
+function addEx(){const v=newEx.value.trim();if(v&&!d.ex.includes(v)){d.ex.push(v);newEx.value='';save()}}
+function logSet(i){const n=d.ex[i],w=+document.getElementById('w'+i).value,r=+document.getElementById('r'+i).value;if(!r)return;d.log.push({ex:n,w,r,date:today(),t:Date.now()});save()}
+function del(t){d.log=d.log.filter(s=>s.t!==t);save()}
+function rmEx(i){if(confirm('Fjerne '+d.ex[i]+'?')){d.ex.splice(i,1);save()}}
+function render(){list.innerHTML=d.ex.map((n,i)=>{const s=d.log.filter(x=>x.ex===n);const last=s[s.length-1];
+const tod=s.filter(x=>x.date===today());const best=s.reduce((m,x)=>Math.max(m,x.w),0);
+const prev=s.filter(x=>x.date!==today()).slice(-1)[0];
+return `<div class="card"><div class="row"><h2>${n}</h2><button class="x" onclick="rmEx(${i})" aria-label="Fjern">✕</button></div>
+<div class="mut">${prev?`Sist: ${prev.w} kg × ${prev.r} (${prev.date})`:'Ingen tidligere økter'}${best?` · Rekord: ${best} kg`:''}</div>
+<div class="inputs"><div><label>Kg</label><input id="w${i}" type="number" inputmode="decimal" step="0.5" value="${last?last.w:''}"></div>
+<div><label>Reps</label><input id="r${i}" type="number" inputmode="numeric" value="${last?last.r:''}"></div>
+<div><label>&nbsp;</label><button class="pri" onclick="logSet(${i})">+ Sett</button></div></div>
+${tod.length?`<ul>${tod.map((x,j)=>`<li><span>Sett ${j+1}: ${x.w} kg × ${x.r}</span><button class="x" onclick="del(${x.t})">✕</button></li>`).join('')}</ul>`:''}</div>`}).join('')}
+render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
