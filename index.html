@@ -17,10 +17,20 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
 ul{list-style:none;padding:0;margin:10px 0 0}li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
 .x{background:none;color:var(--mut);padding:0 6px;min-height:auto}
 .add{display:flex;gap:8px}
+[hidden]{display:none!important}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 16px calc(8px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+.tabs button{background:none;color:var(--mut)}.tabs button[aria-current=page]{background:var(--line);color:var(--tx);font-weight:600}
+li{align-items:center;gap:8px}.rm{margin-left:auto;color:var(--mut);font-size:14px;white-space:nowrap}
+.pr{background:var(--ac);color:#1a1a1a;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700;margin-left:6px}
+h3{font-size:15px;margin:14px 0 0}h3+ul{margin-top:6px}
 </style></head><body>
 <h1>Training journal</h1>
-<div id="list"></div>
+<main id="log"><div id="list"></div>
 <div class="card add"><input id="newEx" placeholder="New exercise" aria-label="New exercise"><button onclick="addEx()">Add</button></div>
+</main>
+<main id="history" hidden></main>
+<nav class="tabs"><button id="tabLog" onclick="show('log')" aria-current="page">Log</button><button id="tabHistory" onclick="show('history')">History</button></nav>
 <script>
 const K='tj-data',BASE=['Overhead press','Bench press','Deadlift','Squat','1/4 squat'];
 let d=JSON.parse(localStorage.getItem(K)||'null')||{v:2,ex:[...BASE],log:[]};
@@ -41,13 +51,33 @@ if(isNaN(w)){we.focus();return}if(!Number.isInteger(r)||r<1){re.focus();return}
 draft(i,'w',fmt(w));draft(i,'r','');d.log.push({ex:d.ex[i],w,r,date:today(),t:Date.now()});save()}
 function del(t){d.log=d.log.filter(s=>s.t!==t);save()}
 function rmEx(i){if(confirm('Remove '+d.ex[i]+'?')){d.ex.splice(i,1);save()}}
-function render(){$('list').innerHTML=d.ex.map((n,i)=>{const s=d.log.filter(x=>x.ex===n),last=s[s.length-1],q=drafts[n]||{};
-const tod=s.filter(x=>x.date===today()),best=s.reduce((m,x)=>Math.max(m,x.w),0),prev=s.filter(x=>x.date!==today()).slice(-1)[0];
+// Sets less than two hours apart belong to the same session. Sessions are worked out from the saved times.
+const GAP=2*60*60*1000;
+function sessions(){const out=[];[...d.log].sort((a,b)=>a.t-b.t).forEach(s=>{const c=out[out.length-1];c&&s.t-c[c.length-1].t<GAP?c.push(s):out.push([s])});return out}
+const isOpen=g=>!!g&&Date.now()-g[g.length-1].t<GAP;
+// Estimated one-rep max, Epley formula. A single rep is its own max.
+const e1=s=>s.r===1?s.w:s.w*(1+s.r/30);
+const rmText=s=>s.w?`1RM ≈ ${fmt(Math.round(e1(s)*10)/10)} kg`:'';
+// A record beats every earlier set of the same exercise. The first set has nothing to beat.
+function records(){const top={},pr=new Set();[...d.log].sort((a,b)=>a.t-b.t).forEach(s=>{if(s.ex in top&&e1(s)>top[s.ex]+1e-9)pr.add(s.t);top[s.ex]=Math.max(top[s.ex]??0,e1(s))});return pr}
+const day=t=>new Date(t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+const setLine=(x,j,pr,btn='')=>`<li><span>Set ${j+1}: ${fmt(x.w)} kg × ${x.r}${pr.has(x.t)?'<b class="pr">PR</b>':''}</span><span class="rm">${rmText(x)}</span>${btn}</li>`;
+function show(v){for(const [id,tab] of [['log','tabLog'],['history','tabHistory']]){$(id).hidden=id!==v;id===v?$(tab).setAttribute('aria-current','page'):$(tab).removeAttribute('aria-current')}render();scrollTo(0,0)}
+function renderHistory(){const pr=records(),all=sessions().reverse();
+$('history').innerHTML=all.length?all.map(g=>{const a=g[0].t,b=g[g.length-1].t,by=new Map();g.forEach(s=>by.set(s.ex,[...(by.get(s.ex)||[]),s]));
+return `<section class="card"><div class="row"><h2>${day(a)}</h2>${isOpen(g)?'<span class="mut">In progress</span>':''}</div>
+<div class="mut">${clock(a)}${clock(b)!==clock(a)?'–'+clock(b):''} · ${g.length} ${g.length===1?'set':'sets'}</div>
+${[...by].map(([n,l])=>`<h3>${esc(n)}</h3><ul>${l.map((x,j)=>setLine(x,j,pr)).join('')}</ul>`).join('')}</section>`}).join('')
+:'<div class="card mut">No sessions yet. Log a set and it will show up here.</div>'}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+function render(){renderHistory();const pr=records(),g=sessions().pop(),cur=isOpen(g)?new Set(g.map(x=>x.t)):new Set();$('list').innerHTML=d.ex.map((n,i)=>{const s=d.log.filter(x=>x.ex===n),last=s[s.length-1],q=drafts[n]||{};
+const tod=s.filter(x=>cur.has(x.t)),best=s.reduce((m,x)=>Math.max(m,x.w),0),prev=s.filter(x=>!cur.has(x.t)).slice(-1)[0],top=s.reduce((m,x)=>!m||e1(x)>e1(m)?x:m,null);
 return `<div class="card"><div class="row"><h2>${esc(n)}</h2><button class="x" onclick="rmEx(${i})" aria-label="Remove ${esc(n)}">✕</button></div>
-<div class="mut">${prev?`Last: ${fmt(prev.w)} kg × ${prev.r} (${prev.date})`:'No previous sessions'}${best?` · Best: ${fmt(best)} kg`:''}</div>
+<div class="mut">${prev?`Last: ${fmt(prev.w)} kg × ${prev.r} (${day(prev.t)})`:'No previous sessions'}${best?`<br>Best: ${fmt(best)} kg · ${rmText(top)}`:''}</div>
 <div class="inputs"><div><label for="w${i}">Kg</label><div class="kg"><button onclick="step(${i},-.5)" aria-label="Minus half a kilo">−</button><input id="w${i}" inputmode="decimal" autocomplete="off" oninput="draft(${i},'w',this.value)" value="${esc(q.w??(last?fmt(last.w):''))}"><button onclick="step(${i},.5)" aria-label="Plus half a kilo">+</button></div></div>
 <div><label for="r${i}">Reps</label><input id="r${i}" inputmode="numeric" autocomplete="off" placeholder="0" oninput="draft(${i},'r',this.value)" value="${esc(q.r??'')}"></div>
 <button class="pri" onclick="logSet(${i})">+ Set</button></div>
-${tod.length?`<ul>${tod.map((x,j)=>`<li><span>Set ${j+1}: ${fmt(x.w)} kg × ${x.r}</span><button class="x" onclick="del(${x.t})" aria-label="Delete set ${j+1}">✕</button></li>`).join('')}</ul>`:''}</div>`}).join('')}
+${tod.length?`<ul>${tod.map((x,j)=>setLine(x,j,pr,`<button class="x" onclick="del(${x.t})" aria-label="Delete set ${j+1}">✕</button>`)).join('')}</ul>`:''}</div>`}).join('')}
 render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
