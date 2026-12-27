@@ -65,7 +65,12 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-wi
 <nav class="tabs"><button id="tabLog" onclick="show('log')" aria-current="page">Log</button><button id="tabHistory" onclick="show('history')">History</button><button id="tabProgress" onclick="show('progress')">Progress</button><button id="tabExercises" onclick="show('exercises')">Exercises</button></nav>
 <script>
 const K='tj-data',BASE=['Overhead press','Bench press','Deadlift','Squat','1/4 squat'];
-let d=JSON.parse(localStorage.getItem(K)||'null')||{v:2,ex:[...BASE],log:[]};
+// RULE: an upgrade must never lose saved data. Raise APP on every release and run tests/upgrade.cjs.
+const APP=8,raw=localStorage.getItem(K);
+let d=JSON.parse(raw||'null')||{v:2,ex:[...BASE],log:[]};
+// Before a new version touches anything, keep an exact copy of the old data. The five newest copies are kept.
+if(raw&&d.app!==APP){try{localStorage.setItem('tj-backup-'+Date.now(),raw);
+Object.keys(localStorage).filter(k=>k.startsWith('tj-backup-')).sort().slice(0,-5).forEach(k=>localStorage.removeItem(k))}catch(e){console.warn('Backup failed',e)}}
 // Upgrade from version 1: keep every set, rename to English and add the new exercises once.
 if(!d.v){const nn=n=>({Benkpress:'Bench press','Markløft':'Deadlift','Knebøy':'Squat','1/4 knebøy':'1/4 squat'})[n]||n;
 d.ex=[...new Set([...d.ex.map(nn),'Squat','1/4 squat'])];d.log.forEach(s=>s.ex=nn(s.ex));d.v=2;localStorage.setItem(K,JSON.stringify(d))}
@@ -74,6 +79,7 @@ if(!d.hidden){d.hidden=[...new Set([...BASE,...d.log.map(s=>s.ex)])].filter(n=>!
 // Every set gets a fixed id, so its time can be edited freely.
 const newId=()=>d.next=(d.next||0)+1;
 if(d.log.some(s=>!s.id)){d.log.forEach(s=>s.id??=newId());localStorage.setItem(K,JSON.stringify(d))}
+if(d.app!==APP){d.app=APP;localStorage.setItem(K,JSON.stringify(d))}
 const $=id=>document.getElementById(id),drafts={};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const num=t=>{t=t.trim().replace(',','.');return /^\d*\.?\d*$/.test(t)?Number(t||0):NaN};
@@ -171,7 +177,12 @@ $('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria
 const s=pts[sel];$('progPick').innerHTML=`${day(s.t)}<br>${s.line}`}
 function pickAt(e){if(!pts.length)return;const x=e.clientX-$('chart').getBoundingClientRect().left;let b=0;xs.forEach((q,i)=>{if(Math.abs(q-x)<Math.abs(xs[b]-x))b=i});if(pts[b].id!==pick){pick=pts[b].id;drawChart()}}
 $('chart').addEventListener('pointerdown',pickAt);$('chart').addEventListener('pointermove',e=>{if(e.buttons)pickAt(e)});addEventListener('resize',drawChart);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+// Pick up changes from another open window, so an old window never overwrites newer sets.
+function reload(){const t=localStorage.getItem(K);if(t&&t!==JSON.stringify(d)){d=JSON.parse(t);render()}}
+addEventListener('storage',e=>{if(e.key===K)reload()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){reload();render()}});
+// Ask the browser not to clear the data when storage runs low.
+navigator.storage?.persist?.().catch(()=>{});
 function render(){renderHistory();renderExercises();renderProgress();const pr=records(),g=sessions().pop(),cur=isOpen(g)?new Set(g.map(x=>x.id)):new Set();$('list').innerHTML=d.ex.map((n,i)=>{if(d.hidden.includes(n))return '';const s=d.log.filter(x=>x.ex===n),last=s[s.length-1],q=drafts[n]||{};
 const tod=s.filter(x=>cur.has(x.id)),best=s.reduce((m,x)=>Math.max(m,x.w),0),prev=s.filter(x=>!cur.has(x.id)).slice(-1)[0],top=s.reduce((m,x)=>!m||e1(x)>e1(m)?x:m,null);
 return `<div class="card"><div class="row"><h2>${esc(n)}</h2><button class="x" onclick="toggleEx(${i})" aria-label="Hide ${esc(n)}">✕</button></div>
