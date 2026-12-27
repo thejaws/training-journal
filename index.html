@@ -37,19 +37,21 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-wi
 .track{flex:none;width:46px;height:28px;border-radius:14px;background:#4a4f59;position:relative;transition:background .15s}.track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
 [aria-checked=true] .track{background:var(--ac)}[aria-checked=true] .track::after{transform:translateX(18px)}
 .tabs{grid-template-columns:repeat(4,1fr);gap:4px;padding-left:8px;padding-right:8px}.tabs button{font-size:14px;padding:12px 2px}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}.stats b{display:block;font-size:18px}.stats span{color:var(--mut);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}.stats b{display:block;font-size:clamp(14px,4.6vw,18px);white-space:nowrap}.stats span{color:var(--mut);font-size:13px}
 #chart{margin-top:12px;touch-action:pan-y;cursor:pointer}#chart svg{display:block;width:100%}#chart text{fill:var(--mut);font-size:12px}
 .pick{margin-top:14px;font-size:15px;min-height:42px}.pick b{color:var(--ac)}
 #progList li{padding:8px 0}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:14px;background:var(--bg);border-radius:12px}.seg button{background:none;color:var(--mut);padding:8px 4px;font-size:15px}.seg button[aria-pressed=true]{background:var(--line);color:var(--tx);font-weight:600}
 </style></head><body>
 <h1>Training journal</h1>
 <main id="log"><div id="list"></div>
 </main>
 <main id="history" hidden></main>
 <main id="progress" hidden><div class="card mut" id="progEmpty">No progress to show yet. Log a set with weight and it will show up here.</div>
-<div id="progBody"><div class="card"><label for="progEx">Exercise</label><select id="progEx" onchange="progName=this.value;pick=null;renderProgress()"></select>
+<div id="progBody"><div class="card"><div class="seg" role="group" aria-label="Show progress for"><button id="modeEx" onclick="setMode('ex')">Exercise 1RM</button><button id="modeSes" onclick="setMode('ses')">Whole sessions</button></div>
+<div id="progExBox"><label for="progEx">Exercise</label><select id="progEx" onchange="progName=this.value;pick=null;renderProgress()"></select></div>
 <div class="stats" id="progStats"></div><div class="pick" id="progPick" aria-live="polite"></div><div id="chart"></div><div class="mut" id="progNote"></div></div>
-<div class="card"><h2>Best set per session</h2><ul id="progList"></ul></div></div></main>
+<div class="card"><h2 id="progListTitle"></h2><ul id="progList"></ul></div></div></main>
 <main id="exercises" hidden><div class="card"><div class="mut">Choose which exercises to show on Log. Hidden exercises keep all their sets.</div><ul id="exList"></ul></div>
 <form class="card add" onsubmit="event.preventDefault();addEx()"><input id="newEx" placeholder="New exercise" aria-label="New exercise" autocomplete="off"><button>Add</button></form></main>
 <dialog id="dlg" aria-labelledby="dlgTitle"><form id="dlgForm" novalidate onsubmit="event.preventDefault();saveDlg()">
@@ -130,33 +132,43 @@ return `<section class="card"><div class="row"><h2>${day(a)}</h2><div class="hea
 <div class="mut">${clock(a)}${clock(b)!==clock(a)?'–'+clock(b):''} · ${g.length} ${g.length===1?'set':'sets'}</div>
 ${[...by].map(([n,l])=>`<h3>${esc(n)}</h3><ul>${l.map((x,j)=>setLine(x,j,pr)).join('')}</ul>`).join('')}<button class="small" style="margin-top:10px" onclick="addTo(${g[0].id})">+ Add set</button></section>`}).join('')
 :'<div class="card mut">No sessions yet. Log a set and it will show up here.</div>'}
-// Progress: the set with the highest estimated 1RM in each session.
-let progName=null,pick=null,pts=[],xs=[];
+// Progress: the best estimated 1RM per session for one exercise, or total weight lifted (kg × reps) per whole session.
+let mode='ex',progName=null,pick=null,pts=[],xs=[];
 const kg=n=>fmt(Math.round(n*10)/10)+' kg';
+const total=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g,'\u00a0');
+const show1=n=>mode==='ses'?total(n)+' kg':kg(n);
+const count=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+function setMode(m){mode=m;pick=null;renderProgress()}
 const shortDay=(t,y)=>new Date(t).toLocaleDateString('en-GB',y?{month:'short',year:'numeric'}:{day:'numeric',month:'short'});
 function renderProgress(){const names=d.ex.filter(n=>d.log.some(s=>s.ex===n&&s.w>0));
 $('progEmpty').hidden=names.length>0;$('progBody').hidden=!names.length;if(!names.length)return;
 if(!names.includes(progName)){progName=[...d.log].sort((a,b)=>a.t-b.t).filter(s=>s.w>0&&names.includes(s.ex)).pop().ex;pick=null}
 $('progEx').innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join('');$('progEx').value=progName;
-pts=sessions().map(g=>g.filter(s=>s.ex===progName&&s.w>0).reduce((m,s)=>!m||e1(s)>e1(m)?s:m,null)).filter(Boolean);
-const v=pts.map(e1),last=v[v.length-1],diff=Math.round((last-v[0])*10)/10;
-$('progStats').innerHTML=`<div><b>${kg(last)}</b><span>Latest</span></div><div><b>${kg(Math.max(...v))}</b><span>Best</span></div><div><b>${pts.length>1?(diff>0?'+':diff<0?'−':'')+fmt(Math.abs(diff))+' kg':'–'}</b><span>Since first</span></div>`;
-$('progNote').textContent=pts.length>1?'Estimated 1RM. Tap the chart to see a session.':'Train this exercise in one more session to see a line.';
-$('progList').innerHTML=[...pts].reverse().map(s=>`<li><span>${day(s.t)}<br><span class="mut">${fmt(s.w)} kg × ${s.r}</span></span><span class="rm">${rmText(s)}</span></li>`).join('');
+const ses=mode==='ses';$('modeEx').setAttribute('aria-pressed',!ses);$('modeSes').setAttribute('aria-pressed',ses);$('progExBox').hidden=ses;
+pts=sessions().map(g=>{
+if(ses){const sum=g.reduce((n,s)=>n+s.w*s.r,0),sub=[count(new Set(g.map(s=>s.ex)).size,'exercise'),count(g.length,'set'),count(g.reduce((n,s)=>n+s.r,0),'rep')].join(' · ')+(isOpen(g)?' · In progress':'');
+return sum?{id:g[0].id,t:g[0].t,v:sum,val:total(sum)+' kg',sub,line:`<b>${total(sum)} kg</b> lifted<br><span class="mut">${sub}</span>`}:null}
+const s=g.filter(s=>s.ex===progName&&s.w>0).reduce((m,s)=>!m||e1(s)>e1(m)?s:m,null);
+return s&&{id:s.id,t:s.t,v:e1(s),val:rmText(s),sub:`${fmt(s.w)} kg × ${s.r}`,line:`<b>${rmText(s)}</b> from ${fmt(s.w)} kg × ${s.r}`}}).filter(Boolean);
+const v=pts.map(p=>p.v),last=v[v.length-1],diff=Math.round((last-v[0])*10)/10;
+$('progStats').innerHTML=`<div><b>${show1(last)}</b><span>Latest</span></div><div><b>${show1(Math.max(...v))}</b><span>${ses?'Highest':'Best'}</span></div><div><b>${pts.length>1?(diff>0?'+':diff<0?'−':'')+show1(Math.abs(diff)):'–'}</b><span>Since first</span></div>`;
+$('progNote').textContent=(ses?'Total weight lifted: kg × reps, all sets added up. ':'Estimated 1RM. ')+(pts.length>1?'Tap the chart to see a session.':ses?'Log one more session to see a line.':'Train this exercise in one more session to see a line.');
+$('progListTitle').textContent=ses?'Sessions':'Best set per session';
+$('progList').innerHTML=[...pts].reverse().map(p=>`<li><span>${day(p.t)}<br><span class="mut">${p.sub}</span></span><span class="rm">${p.val}</span></li>`).join('');
 drawChart()}
 function drawChart(){const W=$('chart').clientWidth;if(!W||!pts.length)return;
-const H=220,l=40,R=10,T=10,B=26,v=pts.map(e1);let sel=pts.findIndex(s=>s.id===pick);if(sel<0)sel=pts.length-1;
+const ses=mode==='ses',H=220,l=ses?52:40,R=10,T=10,B=26,v=pts.map(p=>p.v);let sel=pts.findIndex(s=>s.id===pick);if(sel<0)sel=pts.length-1;
 let lo=Math.min(...v),hi=Math.max(...v);const pad=Math.max((hi-lo)*.1,1);lo=Math.max(0,lo-pad);hi+=pad;
 const raw=(hi-lo)/4,p=10**Math.floor(Math.log10(raw)),st=[1,2,5,10].map(m=>m*p).find(x=>x>=raw);lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;
 const t0=pts[0].t,t1=pts[pts.length-1].t,X=t=>t1===t0?(l+W-R)/2:l+8+(t-t0)/(t1-t0)*(W-R-l-16),Y=n=>T+(hi-n)/(hi-lo)*(H-T-B);
 xs=pts.map(s=>X(s.t));let g='';
-for(let i=0;i<=Math.round((hi-lo)/st);i++){const n=lo+i*st;g+=`<line x1="${l}" x2="${W-R}" y1="${Y(n)}" y2="${Y(n)}" stroke="var(--line)"/><text x="${l-8}" y="${Y(n)+4}" text-anchor="end">${fmt(Number(n.toFixed(2)))}</text>`}
+for(let i=0;i<=Math.round((hi-lo)/st);i++){const n=lo+i*st;g+=`<line x1="${l}" x2="${W-R}" y1="${Y(n)}" y2="${Y(n)}" stroke="var(--line)"/><text x="${l-8}" y="${Y(n)+4}" text-anchor="end">${ses&&st>=1?total(n):fmt(Number(n.toFixed(2)))}</text>`}
 const long=t1-t0>300*864e5,used=new Set();
 (t1===t0?[t0]:[t0,(t0+t1)/2,t1]).forEach((t,i,a)=>{const n=shortDay(t,long);if(used.has(n))return;used.add(n);g+=`<text x="${a.length<2?X(t):i===0?l:i===1?X(t):W-R}" y="${H-6}" text-anchor="${a.length<2||i===1?'middle':i===0?'start':'end'}">${n}</text>`});
 g+=`<line x1="${xs[sel]}" x2="${xs[sel]}" y1="${T}" y2="${H-B}" stroke="var(--mut)" stroke-dasharray="3 3"/><polyline fill="none" stroke="var(--ac)" stroke-width="2.5" stroke-linejoin="round" points="${pts.map((s,i)=>xs[i]+','+Y(v[i])).join(' ')}"/>`;
 const rad=pts.length>40?2:4;pts.forEach((s,i)=>{g+=`<circle cx="${xs[i]}" cy="${Y(v[i])}" r="${i===sel?6:rad}" fill="var(--ac)"${i===sel?' stroke="var(--tx)" stroke-width="2"':''}/>`});
-$('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Estimated 1RM for ${esc(progName)} over time, from ${kg(v[0])} to ${kg(v[v.length-1])}">${g}</svg>`;
-const s=pts[sel];$('progPick').innerHTML=`${day(s.t)}<br><b>${rmText(s)}</b> from ${fmt(s.w)} kg × ${s.r}`}
+$('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${ses?'Total weight lifted per session':'Estimated 1RM for '+esc(progName)} over time, from ${show1(v[0])} to ${show1(v[v.length-1])}">${g}</svg>`;
+const s=pts[sel];$('progPick').innerHTML=`${day(s.t)}<br>${s.line}`}
 function pickAt(e){if(!pts.length)return;const x=e.clientX-$('chart').getBoundingClientRect().left;let b=0;xs.forEach((q,i)=>{if(Math.abs(q-x)<Math.abs(xs[b]-x))b=i});if(pts[b].id!==pick){pick=pts[b].id;drawChart()}}
 $('chart').addEventListener('pointerdown',pickAt);$('chart').addEventListener('pointermove',e=>{if(e.buttons)pickAt(e)});addEventListener('resize',drawChart);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
